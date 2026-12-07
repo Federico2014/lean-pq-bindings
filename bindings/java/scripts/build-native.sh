@@ -2,7 +2,7 @@
 # Build the lean-pq shared library for one platform bundled in the Java jar and stage it as
 # NATIVE_DIR/PLATFORM/<library>, the layout `-PleanPqNativeDir=NATIVE_DIR` expects.
 #   linux-x86_64, linux-aarch64: cargo-zigbuild against glibc 2.17 (needs Zig and cargo-zigbuild)
-#   macos-universal:             x86_64 + arm64 slices joined with lipo (needs a macOS host)
+#   macos-universal:             x86_64 + arm64, built with lipo on macOS or cargo-zigbuild on Linux
 #   windows-x86_64:              x86_64-pc-windows-gnu (needs a Windows host with MinGW-w64's gcc and
 #                                objdump on PATH; run it from Git Bash)
 set -eu
@@ -48,13 +48,21 @@ case "$platform" in
         echo "newest glibc symbol version: GLIBC_$newest"
         ;;
     macos-universal)
-        for target in x86_64-apple-darwin aarch64-apple-darwin; do
-            cargo build --locked --manifest-path "$manifest" --release --target "$target"
-        done
-        lipo -create -output "$out_dir/liblean_pq_native.dylib" \
-            "$target_dir/x86_64-apple-darwin/release/liblean_pq_native.dylib" \
-            "$target_dir/aarch64-apple-darwin/release/liblean_pq_native.dylib"
-        lipo "$out_dir/liblean_pq_native.dylib" -verify_arch x86_64 arm64
+        library=liblean_pq_native.dylib
+        if [ "$(uname -s)" = Darwin ]; then
+            for target in x86_64-apple-darwin aarch64-apple-darwin; do
+                cargo build --locked --manifest-path "$manifest" --release --target "$target"
+            done
+            lipo -create -output "$out_dir/$library" \
+                "$target_dir/x86_64-apple-darwin/release/$library" \
+                "$target_dir/aarch64-apple-darwin/release/$library"
+            lipo "$out_dir/$library" -verify_arch x86_64 arm64
+        else
+            # Use Zig's system-library stubs and align Rust with Zig 0.15.2's macOS baseline.
+            MACOSX_DEPLOYMENT_TARGET=13.0 cargo zigbuild --locked --manifest-path "$manifest" \
+                --release --target universal2-apple-darwin
+            install -m 0644 "$target_dir/universal2-apple-darwin/release/$library" "$out_dir/$library"
+        fi
         ;;
     windows-x86_64)
         cargo build --locked --manifest-path "$manifest" --release --target x86_64-pc-windows-gnu

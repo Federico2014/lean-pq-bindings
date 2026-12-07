@@ -166,14 +166,49 @@ jobs:
           ARTIFACT: lean-pq-bindings
           VERSION: ci-smoke
         run: |
-          rustup target add aarch64-unknown-linux-gnu
+          rustup target add aarch64-unknown-linux-gnu x86_64-apple-darwin aarch64-apple-darwin
           sh bindings/java/scripts/publish-jitpack.sh "-Dmaven.repo.local=$RUNNER_TEMP/jitpack-m2"
           artifact="$RUNNER_TEMP/jitpack-m2/com/github/Federico2014/lean-pq-bindings/ci-smoke/lean-pq-bindings-ci-smoke"
           jar tf "$artifact.jar" > "$RUNNER_TEMP/jitpack-jar-contents"
           for arch in x86_64 aarch64; do
             grep -qx "org/ethereum/leanpq/native/linux-$arch/liblean_pq_native.so" "$RUNNER_TEMP/jitpack-jar-contents"
           done
+          grep -qx "org/ethereum/leanpq/native/macos-universal/liblean_pq_native.dylib" "$RUNNER_TEMP/jitpack-jar-contents"
           grep -q '<artifactId>jna</artifactId>' "$artifact.pom"
+
+      - uses: actions/upload-artifact@v4
+        if: matrix.java == '8'
+        with:
+          name: java-jitpack-maven
+          path: ${{ runner.temp }}/jitpack-m2
+          if-no-files-found: error
+
+  java-jitpack-macos:
+    name: JitPack JAR / macOS
+    needs: java
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: java-jitpack-maven
+          path: ${{ runner.temp }}/jitpack-m2
+      - name: Verify both macOS slices and run the published JAR
+        env:
+          GRADLE: ${{ github.workspace }}/bindings/java/gradlew
+          LEAN_PQ_SMOKE_MAVEN_REPO: ${{ runner.temp }}/jitpack-m2
+        run: |
+          artifact="$LEAN_PQ_SMOKE_MAVEN_REPO/com/github/Federico2014/lean-pq-bindings/ci-smoke/lean-pq-bindings-ci-smoke.jar"
+          dylib="$RUNNER_TEMP/liblean_pq_native.dylib"
+          unzip -p "$artifact" org/ethereum/leanpq/native/macos-universal/liblean_pq_native.dylib > "$dylib"
+          lipo "$dylib" -verify_arch x86_64 arm64
+          sh bindings/java/scripts/consumer-smoke.sh \
+            -PjitpackGroup=com.github.Federico2014 -PjitpackArtifact=lean-pq-bindings
 
   # The release's Windows build: x86_64-pc-windows-gnu, checked to import only DLLs Windows ships,
   # then loaded from the jar through the per-user cache by a fresh modular consumer.

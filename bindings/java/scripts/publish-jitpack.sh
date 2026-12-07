@@ -1,5 +1,5 @@
 #!/bin/sh
-# Install the JitPack artifact with the two Linux natives, built from the checked-out revision.
+# Install the JitPack artifact with the Linux and macOS natives, built from the checked-out revision.
 set -eu
 
 : "${GROUP:?JitPack Maven group is required}"
@@ -12,7 +12,7 @@ native_dir=$(mktemp -d)
 trap 'rm -rf "$native_dir"' EXIT
 
 cd "$repo_dir"
-for platform in linux-x86_64 linux-aarch64; do
+for platform in linux-x86_64 linux-aarch64 macos-universal; do
     sh "$script_dir/build-native.sh" "$platform" "$native_dir"
 done
 "$script_dir/../gradlew" -p "$script_dir/.." --no-daemon publishToMavenLocal \

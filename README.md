@@ -18,7 +18,7 @@ at `X.Y.Z`. Prebuilt packages need no Rust toolchain.
 | --- | --- | --- |
 | [Python](bindings/python/README.md) ≥ 3.11 | `py-lean-pq` on PyPI | Linux x86_64/aarch64 (glibc, musl), macOS arm64, Windows x86_64 |
 | [Node.js](bindings/node/README.md) ≥ 18.17 | `@kevaundray/lean-pq` on npm | Linux x64/arm64 (glibc, musl), macOS x64/arm64, Windows x64 |
-| [Java](bindings/java/README.md) 8+ | Maven Central, JitPack (Linux) | Linux x86_64/aarch64 (glibc 2.17+), macOS x86_64/arm64, Windows x86_64 |
+| [Java](bindings/java/README.md) 8+ | Maven Central, JitPack (Linux and macOS) | Linux x86_64/aarch64 (glibc 2.17+), macOS x86_64/arm64, Windows x86_64 |
 | [Go](bindings/go/README.md) ≥ 1.24 | `github.com/ethereum/lean-pq-bindings/bindings/go` | Linux amd64/arm64 (glibc), macOS amd64/arm64, Windows amd64 |
 | [Zig](bindings/zig/README.md) ≥ 0.16 | package attached to each GitHub release | Linux x86_64/aarch64 (glibc), macOS x86_64/aarch64, Windows x86_64 |
 | [Nim](bindings/nim/README.md) ≥ 2.2.12 | Nimble package `lean_pq` at tag `bindings/nim/vX.Y.Z` | Linux x86_64/aarch64 (glibc), macOS x86_64/arm64, Windows x86_64 (MinGW) |

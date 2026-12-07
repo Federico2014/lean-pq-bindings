@@ -27,6 +27,11 @@ install:
     printf '%s  %s\n' "$zig_sha256" "$zig_dir/zig.tar.xz" | sha256sum -c -
     tar -xf "$zig_dir/zig.tar.xz" --strip-components=1 -C "$zig_dir"
     export CARGO_ZIGBUILD_ZIG_PATH="$zig_dir/zig"
-    rustup target add x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu
+    # Each build uses private Zig caches, including when multiple versions build at once.
+    export CARGO_ZIGBUILD_CACHE_DIR="$zig_dir/cargo-zigbuild"
+    export ZIG_GLOBAL_CACHE_DIR="$zig_dir/zig-global-cache"
+    export ZIG_LOCAL_CACHE_DIR="$zig_dir/zig-local-cache"
+    rustup target add x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu \
+      x86_64-apple-darwin aarch64-apple-darwin
     cargo install --locked --version 0.23.2 cargo-zigbuild
     sh bindings/java/scripts/publish-jitpack.sh

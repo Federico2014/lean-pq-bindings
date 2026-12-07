@@ -3,6 +3,7 @@
 # Arguments go to the publishing build (for example -Pversion or -PleanPqNativeDir).
 # JAVA_HOME selects the Gradle JVM, LEAN_PQ_SMOKE_JAVA_HOME the consumer JVM.
 # Set LEAN_PQ_SMOKE_MODULE=true to run on the module path with a Java 9+ consumer.
+# LEAN_PQ_SMOKE_MAVEN_REPO selects an existing Maven repository containing the artifact to test.
 set -eu
 
 script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
@@ -21,7 +22,7 @@ if command -v cygpath >/dev/null 2>&1; then
     jdk_bin=${JAVA_HOME:+$(cygpath -u "$JAVA_HOME")/bin/}
     runtime_bin=${runtime_home:+$(cygpath -u "$runtime_home")/bin/}
 fi
-repo="$work/repo"
+repo="${LEAN_PQ_SMOKE_MAVEN_REPO:-$work/repo}"
 consumer="$work/consumer"
 group=io.github.crate-crypto
 artifact=lean-pq
@@ -31,7 +32,9 @@ for arg in "$@"; do
         -PjitpackArtifact=*) artifact=${arg#*=} ;;
     esac
 done
-"$gradle" -p "$script_dir/.." publishToMavenLocal -Dmaven.repo.local="$repo" "$@"
+if [ -z "${LEAN_PQ_SMOKE_MAVEN_REPO:-}" ]; then
+    "$gradle" -p "$script_dir/.." publishToMavenLocal -Dmaven.repo.local="$repo" "$@"
+fi
 artifact_dir="$repo/$(printf '%s' "$group" | tr '.' '/')/$artifact"
 version=$(find "$artifact_dir" -mindepth 1 -maxdepth 1 -type d -exec basename {} \;)
 published="$artifact_dir/$version/$artifact-$version.jar"

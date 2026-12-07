@@ -32,9 +32,10 @@ dependencies {
 }
 ```
 
-JitPack builds from the selected Git revision and bundles both Linux architectures in one JAR.
-On macOS ARM64, use the full-platform Maven Central release that includes JDK 8/17 support,
-publish a local build, or supply the matching native library with `lean.pq.native.path`.
+JitPack builds from the selected Git revision and bundles Linux x86_64, Linux ARM64 and a
+universal macOS library in one JAR. Use a revision that includes the macOS packaging change
+to run on macOS 13 or later with the same JitPack dependency. The older `657a29c` build
+bundles the two Linux architectures.
 
 ## Install from Maven Central
 
@@ -72,7 +73,7 @@ JDK 8 and JDK 17 can load the bindings without JVM flags. On JDK 24 and later, p
 
 ## Native library
 
-The full-platform release bundles these native libraries. JitPack bundles the two Linux entries.
+The full-platform release bundles all four entries. JitPack bundles the Linux and macOS entries.
 
 | Platform | Resource in the jar |
 | --- | --- |
@@ -113,15 +114,16 @@ takes seconds and roughly 1.6 GB of memory.
 libraries instead, pass `-PleanPqNativeDir=DIR`, where `DIR/<platform>/` holds the library for each
 platform in the table above; `scripts/build-native.sh <platform> DIR` builds one (the Linux builds
 need [Zig 0.15.2](https://ziglang.org/download/) and
-`cargo install --locked --version 0.23.2 cargo-zigbuild`. The macOS build needs a Mac. The Windows
-build needs Windows with Git Bash, the `x86_64-pc-windows-gnu` Rust target and MinGW-w64's `gcc`
-and `objdump` on `PATH`). Local builds have version `0.0.0-SNAPSHOT`; `-Pversion=X.Y.Z` overrides it.
+`cargo install --locked --version 0.23.2 cargo-zigbuild`. The macOS build uses native tools
+on a Mac or Zig on Linux. The Windows build needs Windows with Git Bash, the
+`x86_64-pc-windows-gnu` Rust target and MinGW-w64's `gcc` and `objdump` on `PATH`). Local builds have version `0.0.0-SNAPSHOT`; `-Pversion=X.Y.Z` overrides it.
 
 `scripts/consumer-smoke.sh [GRADLE_ARGS...]` installs the JAR in a throwaway Maven repository
 and runs an independent consumer using its bundled native library. It signs, verifies and
 aggregates with both schemes. Set `LEAN_PQ_SMOKE_JAVA_HOME` to choose the JVM and
-`LEAN_PQ_SMOKE_MODULE=true` to test the module path. On Windows (under Git Bash), the script
-also checks DLL cache reuse.
+`LEAN_PQ_SMOKE_MODULE=true` to test the module path. Set `LEAN_PQ_SMOKE_MAVEN_REPO`
+to consume an already published artifact from an isolated Maven repository. On Windows (under
+Git Bash), the script also checks DLL cache reuse.
 
 ## Releasing
 
