@@ -1,8 +1,9 @@
 package org.ethereum.leanpq;
 
-import java.lang.foreign.MemorySegment;
+import com.sun.jna.Pointer;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 
@@ -12,11 +13,9 @@ import java.util.Objects;
  * rebuild them, and decode it with {@link #fromBytes(byte[], List, List)}.
  */
 public final class Aggregate implements AutoCloseable {
-    private static final int CLAIM_LENGTH = Native.PUBLIC_KEY_LENGTH + Native.MESSAGE_LENGTH;
-
     private final NativeHandle handle;
 
-    Aggregate(MemorySegment pointer) {
+    Aggregate(Pointer pointer) {
         handle = new NativeHandle(pointer, Native::destroyAggregate);
     }
 
@@ -29,7 +28,7 @@ public final class Aggregate implements AutoCloseable {
         Objects.requireNonNull(bytes, "bytes");
         byte[] xmssRecords = records(Objects.requireNonNull(xmssClaims, "xmssClaims"));
         byte[] sphincsRecords = records(Objects.requireNonNull(sphincsClaims, "sphincsClaims"));
-        return new Aggregate(Native.aggregateFromBytes(bytes, xmssRecords, xmssClaims.size(), sphincsRecords, sphincsClaims.size()));
+        return new Aggregate(Native.aggregateFromBytes(bytes, xmssRecords, sphincsRecords));
     }
 
     /** Returns the proof alone, without its claims. */
@@ -63,23 +62,24 @@ public final class Aggregate implements AutoCloseable {
     }
 
     private static byte[] records(List<SignatureClaim> claims) {
-        byte[] records = new byte[Math.multiplyExact(claims.size(), CLAIM_LENGTH)];
-        for (int index = 0; index < claims.size(); index++) {
-            Objects.requireNonNull(claims.get(index), "claim").writeRecord(records, index * CLAIM_LENGTH);
+        int count = claims.size();
+        byte[] records = new byte[Math.multiplyExact(count, Native.CLAIM_LENGTH)];
+        for (int index = 0; index < count; index++) {
+            Objects.requireNonNull(claims.get(index), "claim").writeRecord(records, index * Native.CLAIM_LENGTH);
         }
         return records;
     }
 
     private static List<SignatureClaim> claims(byte[] records) {
-        if (records.length % CLAIM_LENGTH != 0) {
-            throw new LeanPqException("native claim data is not a multiple of " + CLAIM_LENGTH + " bytes");
+        if (records.length % Native.CLAIM_LENGTH != 0) {
+            throw new LeanPqException("native claim data is not a multiple of " + Native.CLAIM_LENGTH + " bytes");
         }
-        List<SignatureClaim> claims = new ArrayList<>(records.length / CLAIM_LENGTH);
-        for (int offset = 0; offset < records.length; offset += CLAIM_LENGTH) {
+        List<SignatureClaim> claims = new ArrayList<>(records.length / Native.CLAIM_LENGTH);
+        for (int offset = 0; offset < records.length; offset += Native.CLAIM_LENGTH) {
             claims.add(new SignatureClaim(
                 Arrays.copyOfRange(records, offset, offset + Native.PUBLIC_KEY_LENGTH),
-                Arrays.copyOfRange(records, offset + Native.PUBLIC_KEY_LENGTH, offset + CLAIM_LENGTH)));
+                Arrays.copyOfRange(records, offset + Native.PUBLIC_KEY_LENGTH, offset + Native.CLAIM_LENGTH)));
         }
-        return List.copyOf(claims);
+        return Collections.unmodifiableList(claims);
     }
 }

@@ -1,6 +1,6 @@
 # lean-pq Java bindings
 
-Java 25 bindings for [leanVM](https://github.com/leanEthereum/leanVM)'s post-quantum signatures
+Java bindings for JDK 8 and later, providing [leanVM](https://github.com/leanEthereum/leanVM)'s post-quantum signatures
 and their zkVM-backed aggregation:
 
 - **leanXMSS**: stateful. A key signs at unsigned 32-bit leaf indices; never sign two different
@@ -13,14 +13,34 @@ values: 2404 bytes for leanXMSS and 7740 bytes for leanSPHINCS. An `Aggregate` p
 listed public key signed its message, across both schemes, and can absorb earlier aggregates
 recursively.
 
-The public API is a named Java module, `org.ethereum.leanpq`, built on Java's finalized Foreign
-Function & Memory API (FFM/Panama). Native objects are wrapped in `AutoCloseable` types; use
+The library uses JNA to call the Rust native ABI. The JAR runs on the class path on JDK 8 and
+later, and exposes the named module `org.ethereum.leanpq` on JDK 9 and later. Use
 try-with-resources for `XmssSecretKey`, `SphincsSecretKey`, and `Aggregate`.
 
-## Install
+## Install from JitPack
 
-Published on Maven Central as `io.github.crate-crypto:lean-pq`; its version matches the
-repository's release tag (`vX.Y.Z` is `X.Y.Z`). It needs JDK 25.
+In java-tron's `crypto/build.gradle`, use the fork's JitPack coordinates. Pin `<tag-or-commit>`
+to a revision containing the JDK 8/17 build.
+
+```groovy
+repositories {
+    mavenCentral()
+    maven { url 'https://jitpack.io' }
+}
+dependencies {
+    implementation 'com.github.Federico2014:lean-pq-bindings:<tag-or-commit>'
+}
+```
+
+JitPack builds from the selected Git revision and bundles both Linux architectures in one JAR.
+On macOS ARM64, use the full-platform Maven Central release that includes JDK 8/17 support,
+publish a local build, or supply the matching native library with `lean.pq.native.path`.
+
+## Install from Maven Central
+
+The Central coordinates are `io.github.crate-crypto:lean-pq`. The version matches the release
+tag (`vX.Y.Z` is `X.Y.Z`). Version 0.11.1 requires JDK 25. For JDK 8 or 17, use a release that
+includes the JNA binding.
 
 Gradle (Kotlin DSL):
 
@@ -46,20 +66,13 @@ Maven:
 
 ## Native-access permission
 
-The library is a named module, `org.ethereum.leanpq`. A modular application grants it native
-access narrowly:
-
-```sh
-java --enable-native-access=org.ethereum.leanpq ...
-```
-
-On the class path the library is part of the unnamed module, so the flag becomes
-`--enable-native-access=ALL-UNNAMED`. Gradle's JUnit runner executes on the class path, so the
-repository test task uses that broader form.
+JDK 8 and JDK 17 can load the bindings without JVM flags. On JDK 24 and later, pass
+`--enable-native-access=ALL-UNNAMED` for a class-path application, or grant access to
+`com.sun.jna,org.ethereum.leanpq` for a modular application.
 
 ## Native library
 
-The jar bundles the native library for:
+The full-platform release bundles these native libraries. JitPack bundles the two Linux entries.
 
 | Platform | Resource in the jar |
 | --- | --- |
@@ -80,34 +93,35 @@ error naming the platform.
 
 To load a different build instead, set `-Dlean.pq.native.path=/path/to/liblean_pq_native.so`
 (or `.dylib`, or `lean_pq_native.dll`) before first use; the bundled libraries are then ignored. Build one with
-`cargo build --release -p lean-pq-native` from the repository root.
+`cargo build --locked --release -p lean-pq-native` from the repository root.
 
 ## Build and test
 
-Requirements: JDK 25, Gradle 9.1 or newer, and Rust (stable toolchain). From the repository root:
+Build with JDK 17, Rust stable and the bundled Gradle wrapper. Install JDK 8 alongside JDK 17
+to run the suite on both JVMs.
 
 ```sh
-gradle -p bindings/java test
+bindings/java/gradlew -p bindings/java test
+bindings/java/gradlew -p bindings/java test -PleanPqTestJavaVersion=8
 ```
 
 The test task builds the shared `lean_pq_native` library in release mode (debug builds of leanVM
 prove roughly 30x slower) and supplies its path through `-Dlean.pq.native.path`. One aggregation
 takes seconds and roughly 1.6 GB of memory.
 
-`gradle -p bindings/java jar` bundles the freshly built host library only. To bundle prebuilt
+`bindings/java/gradlew -p bindings/java jar` bundles the freshly built host library only. To bundle prebuilt
 libraries instead, pass `-PleanPqNativeDir=DIR`, where `DIR/<platform>/` holds the library for each
 platform in the table above; `scripts/build-native.sh <platform> DIR` builds one (the Linux builds
-need [Zig 0.15.2](https://ziglang.org/download/) and `cargo install cargo-zigbuild`, the macOS
-build needs a Mac, and the Windows build needs Windows with Git Bash, the `x86_64-pc-windows-gnu`
-Rust target and MinGW-w64's `gcc` and `objdump` on `PATH`). Local builds have version `0.0.0-SNAPSHOT`; `-Pversion=X.Y.Z` overrides it.
+need [Zig 0.15.2](https://ziglang.org/download/) and
+`cargo install --locked --version 0.23.2 cargo-zigbuild`. The macOS build needs a Mac. The Windows
+build needs Windows with Git Bash, the `x86_64-pc-windows-gnu` Rust target and MinGW-w64's `gcc`
+and `objdump` on `PATH`). Local builds have version `0.0.0-SNAPSHOT`; `-Pversion=X.Y.Z` overrides it.
 
-`scripts/consumer-smoke.sh [GRADLE_ARGS...]` publishes the artifact to a throwaway Maven
-repository, builds a fresh modular project depending on `io.github.crate-crypto:lean-pq` from it,
-and runs that project with `--enable-native-access=org.ethereum.leanpq` and no
-`lean.pq.native.path`, signing, verifying and aggregating with both schemes; on Windows (under
-Git Bash) it runs the consumer twice and checks that both runs use the single cached DLL. CI runs it
-on Linux x86_64 and the release workflow on every bundled platform; set `GRADLE` if Gradle is not on
-`PATH`.
+`scripts/consumer-smoke.sh [GRADLE_ARGS...]` installs the JAR in a throwaway Maven repository
+and runs an independent consumer using its bundled native library. It signs, verifies and
+aggregates with both schemes. Set `LEAN_PQ_SMOKE_JAVA_HOME` to choose the JVM and
+`LEAN_PQ_SMOKE_MODULE=true` to test the module path. On Windows (under Git Bash), the script
+also checks DLL cache reuse.
 
 ## Releasing
 
@@ -187,19 +201,20 @@ every `Aggregate` is proven. `LeanPq.setup()` moves the one-time guest build ahe
 proof; calling it is optional and idempotent.
 
 ```java
+import java.util.Collections;
 import java.util.List;
 import org.ethereum.leanpq.*;
 
 try (Aggregate leaf = LeanPq.aggregate(
-         List.of(),
-         List.of(new SignedMessage(xmss.publicKey(), message32, xmss.sign(message32, 7))),
-         List.of(new SignedMessage(sphincs.publicKey(), message32, sphincs.sign(message32))));
-     Aggregate root = LeanPq.aggregate(List.of(leaf), List.of(), List.of());
+         Collections.emptyList(),
+         Collections.singletonList(new SignedMessage(xmss.publicKey(), message32, xmss.sign(message32, 7))),
+         Collections.singletonList(new SignedMessage(sphincs.publicKey(), message32, sphincs.sign(message32))));
+     Aggregate root = LeanPq.aggregate(Collections.singletonList(leaf), Collections.emptyList(), Collections.emptyList());
      // The bytes are the proof alone: the receiver supplies the claims it expects.
      Aggregate received = Aggregate.fromBytes(
          root.toBytes(),
-         List.of(new SignatureClaim(xmss.publicKey(), message32)),
-         List.of(new SignatureClaim(sphincs.publicKey(), message32)))) {
+         Collections.singletonList(new SignatureClaim(xmss.publicKey(), message32)),
+         Collections.singletonList(new SignatureClaim(sphincs.publicKey(), message32)))) {
     List<SignatureClaim> xmssClaims = received.xmssClaims();
     List<SignatureClaim> sphincsClaims = received.sphincsClaims();
 }

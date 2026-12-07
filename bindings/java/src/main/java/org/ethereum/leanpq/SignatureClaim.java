@@ -1,7 +1,6 @@
 package org.ethereum.leanpq;
 
 import java.util.Arrays;
-import java.util.HexFormat;
 
 /** A claim proven by an {@link Aggregate}: the 32-byte public key signed the 32-byte message. */
 public final class SignatureClaim {
@@ -29,8 +28,11 @@ public final class SignatureClaim {
 
     @Override
     public boolean equals(Object other) {
-        return other instanceof SignatureClaim that
-            && Arrays.equals(publicKey, that.publicKey)
+        if (!(other instanceof SignatureClaim)) {
+            return false;
+        }
+        SignatureClaim that = (SignatureClaim) other;
+        return Arrays.equals(publicKey, that.publicKey)
             && Arrays.equals(message, that.message);
     }
 
@@ -41,7 +43,6 @@ public final class SignatureClaim {
 
     @Override
     public String toString() {
-        HexFormat hex = HexFormat.of();
-        return "SignatureClaim[publicKey=" + hex.formatHex(publicKey) + ", message=" + hex.formatHex(message) + "]";
+        return "SignatureClaim[publicKey=" + Native.hex(publicKey) + ", message=" + Native.hex(message) + "]";
     }
 }

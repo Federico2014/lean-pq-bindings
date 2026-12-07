@@ -1,6 +1,6 @@
 package org.ethereum.leanpq;
 
-import java.lang.foreign.MemorySegment;
+import com.sun.jna.Pointer;
 import java.util.Objects;
 
 /**
@@ -10,7 +10,7 @@ import java.util.Objects;
 public final class SphincsSecretKey implements AutoCloseable {
     private final NativeHandle handle;
 
-    private SphincsSecretKey(MemorySegment pointer) {
+    private SphincsSecretKey(Pointer pointer) {
         handle = new NativeHandle(pointer, Native::destroySphincs);
     }
 

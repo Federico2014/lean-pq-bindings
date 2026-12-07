@@ -1,6 +1,6 @@
 package org.ethereum.leanpq;
 
-import java.lang.foreign.MemorySegment;
+import com.sun.jna.Pointer;
 import java.util.Objects;
 
 /**
@@ -10,7 +10,7 @@ import java.util.Objects;
 public final class XmssSecretKey implements AutoCloseable {
     private final NativeHandle handle;
 
-    private XmssSecretKey(MemorySegment pointer) {
+    private XmssSecretKey(Pointer pointer) {
         handle = new NativeHandle(pointer, Native::destroyXmss);
     }
 

@@ -1,14 +1,12 @@
 package org.ethereum.leanpq;
 
-import java.lang.foreign.MemorySegment;
+import com.sun.jna.Pointer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
 /** Entry points for verification and recursive aggregation. */
 public final class LeanPq {
-    private static final int RECORD_PREFIX_LENGTH = Native.PUBLIC_KEY_LENGTH + Native.MESSAGE_LENGTH;
-
     private LeanPq() {}
 
     /**
@@ -49,8 +47,11 @@ public final class LeanPq {
             for (Aggregate child : children) {
                 borrowed.add(Objects.requireNonNull(child, "child").borrow());
             }
-            List<MemorySegment> pointers = borrowed.stream().map(NativeHandle.Borrow::pointer).toList();
-            return new Aggregate(Native.aggregate(pointers, xmssRecords, xmss.size(), sphincsRecords, sphincs.size()));
+            List<Pointer> pointers = new ArrayList<>(borrowed.size());
+            for (NativeHandle.Borrow borrow : borrowed) {
+                pointers.add(borrow.pointer());
+            }
+            return new Aggregate(Native.aggregate(pointers, xmssRecords, sphincsRecords));
         } finally {
             for (int index = borrowed.size() - 1; index >= 0; index--) {
                 borrowed.get(index).close();
@@ -59,9 +60,10 @@ public final class LeanPq {
     }
 
     private static byte[] records(List<SignedMessage> entries, int signatureLength, String scheme) {
-        int recordLength = RECORD_PREFIX_LENGTH + signatureLength;
-        byte[] records = new byte[Math.multiplyExact(entries.size(), recordLength)];
-        for (int index = 0; index < entries.size(); index++) {
+        int recordLength = Native.CLAIM_LENGTH + signatureLength;
+        int count = entries.size();
+        byte[] records = new byte[Math.multiplyExact(count, recordLength)];
+        for (int index = 0; index < count; index++) {
             Objects.requireNonNull(entries.get(index), "signed message")
                 .writeRecord(records, index * recordLength, signatureLength, scheme);
         }

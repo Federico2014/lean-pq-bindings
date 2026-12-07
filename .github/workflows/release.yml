@@ -810,13 +810,13 @@ jobs:
           version: 0.15.2
       - name: Install cargo-zigbuild
         if: runner.os == 'Linux'
-        run: cargo install cargo-zigbuild --locked
+        run: cargo install --locked --version 0.23.2 cargo-zigbuild
       - name: Build the native library
         run: sh bindings/java/scripts/build-native.sh ${{ matrix.platform.name }} native
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: "25"
+          java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "9.3.1"
@@ -846,7 +846,7 @@ jobs:
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: "25"
+          java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "9.3.1"

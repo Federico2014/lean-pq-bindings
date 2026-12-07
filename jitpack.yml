@@ -1,0 +1,32 @@
+jdk:
+  - openjdk17
+
+before_install:
+  - |
+    set -e
+    rustup_installer=$(mktemp)
+    curl --proto '=https' --tlsv1.2 -fsS https://sh.rustup.rs -o "$rustup_installer"
+    sh "$rustup_installer" -y --profile minimal --default-toolchain stable
+    rm -f "$rustup_installer"
+
+install:
+  - |
+    set -e
+    export PATH="$HOME/.cargo/bin:$PATH"
+    zig_dir=$(mktemp -d)
+    trap 'rm -rf "$zig_dir"' EXIT
+    arch=$(uname -m)
+    case "$arch" in
+      x86_64) zig_sha256=02aa270f183da276e5b5920b1dac44a63f1a49e55050ebde3aecc9eb82f93239 ;;
+      aarch64) zig_sha256=958ed7d1e00d0ea76590d27666efbf7a932281b3d7ba0c6b01b0ff26498f667f ;;
+      *) echo "unsupported JitPack build host: $arch" >&2; exit 1 ;;
+    esac
+    zig_version=0.15.2
+    curl --proto '=https' --tlsv1.2 -fsSL --retry 3 \
+      "https://ziglang.org/download/$zig_version/zig-$arch-linux-$zig_version.tar.xz" -o "$zig_dir/zig.tar.xz"
+    printf '%s  %s\n' "$zig_sha256" "$zig_dir/zig.tar.xz" | sha256sum -c -
+    tar -xf "$zig_dir/zig.tar.xz" --strip-components=1 -C "$zig_dir"
+    export CARGO_ZIGBUILD_ZIG_PATH="$zig_dir/zig"
+    rustup target add x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu
+    cargo install --locked --version 0.23.2 cargo-zigbuild
+    sh bindings/java/scripts/publish-jitpack.sh

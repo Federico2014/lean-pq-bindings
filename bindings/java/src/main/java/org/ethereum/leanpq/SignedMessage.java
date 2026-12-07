@@ -1,7 +1,6 @@
 package org.ethereum.leanpq;
 
 import java.util.Arrays;
-import java.util.HexFormat;
 import java.util.Objects;
 
 /** A raw signature with the 32-byte public key and 32-byte message it signs. */
@@ -40,8 +39,11 @@ public final class SignedMessage {
 
     @Override
     public boolean equals(Object other) {
-        return other instanceof SignedMessage that
-            && Arrays.equals(publicKey, that.publicKey)
+        if (!(other instanceof SignedMessage)) {
+            return false;
+        }
+        SignedMessage that = (SignedMessage) other;
+        return Arrays.equals(publicKey, that.publicKey)
             && Arrays.equals(message, that.message)
             && Arrays.equals(signature, that.signature);
     }
@@ -53,7 +55,6 @@ public final class SignedMessage {
 
     @Override
     public String toString() {
-        HexFormat hex = HexFormat.of();
-        return "SignedMessage[publicKey=" + hex.formatHex(publicKey) + ", message=" + hex.formatHex(message) + "]";
+        return "SignedMessage[publicKey=" + Native.hex(publicKey) + ", message=" + Native.hex(message) + "]";
     }
 }

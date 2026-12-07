@@ -18,7 +18,7 @@ at `X.Y.Z`. Prebuilt packages need no Rust toolchain.
 | --- | --- | --- |
 | [Python](bindings/python/README.md) ≥ 3.11 | `py-lean-pq` on PyPI | Linux x86_64/aarch64 (glibc, musl), macOS arm64, Windows x86_64 |
 | [Node.js](bindings/node/README.md) ≥ 18.17 | `@kevaundray/lean-pq` on npm | Linux x64/arm64 (glibc, musl), macOS x64/arm64, Windows x64 |
-| [Java](bindings/java/README.md) 25 | `io.github.crate-crypto:lean-pq` on Maven Central | Linux x86_64/aarch64 (glibc 2.17+), macOS x86_64/arm64, Windows x86_64 |
+| [Java](bindings/java/README.md) 8+ | Maven Central, JitPack (Linux) | Linux x86_64/aarch64 (glibc 2.17+), macOS x86_64/arm64, Windows x86_64 |
 | [Go](bindings/go/README.md) ≥ 1.24 | `github.com/ethereum/lean-pq-bindings/bindings/go` | Linux amd64/arm64 (glibc), macOS amd64/arm64, Windows amd64 |
 | [Zig](bindings/zig/README.md) ≥ 0.16 | package attached to each GitHub release | Linux x86_64/aarch64 (glibc), macOS x86_64/aarch64, Windows x86_64 |
 | [Nim](bindings/nim/README.md) ≥ 2.2.12 | Nimble package `lean_pq` at tag `bindings/nim/vX.Y.Z` | Linux x86_64/aarch64 (glibc), macOS x86_64/arm64, Windows x86_64 (MinGW) |
@@ -67,8 +67,8 @@ Maven:
 ```
 <!-- x-release-please-end -->
 
-The jar bundles the native library for each platform. Run with
-`--enable-native-access=org.ethereum.leanpq`.
+The examples above use version 0.11.1, which requires JDK 25. For JDK 8 or JDK 17,
+see the [Java binding and JitPack setup](bindings/java/README.md).
 
 ### Go
 
@@ -134,7 +134,7 @@ repository's pinned leanVM revision. Building needs Rust, plus the language tool
 | --- | --- | --- |
 | [Python](bindings/python/README.md) | `uv run --extra dev maturin develop --release`, then `uv run --extra dev pytest tests/` in `bindings/python` | Rust, uv |
 | [Node.js](bindings/node/README.md) | `npm ci && npm run build && npm test` in `bindings/node` | Rust, Node.js 18.17+ |
-| [Java](bindings/java/README.md) | `gradle -p bindings/java test` | Rust, JDK 25, Gradle 9.1+ |
+| [Java](bindings/java/README.md) | `bindings/java/gradlew -p bindings/java test` | Rust, JDK 17 (build), JDK 8/17 (tests) |
 | [Go](bindings/go/README.md) | stage the static archive (below), then `go test ./...` in `bindings/go` | Rust, Go 1.24+, cgo, Zig, `cargo-zigbuild` |
 | [Zig](bindings/zig/README.md) | stage the static archive (below), then `zig build test -Dnative-dir=…` in `bindings/zig` | Rust, Zig 0.16+, `cargo-zigbuild` |
 | [Nim](bindings/nim/README.md) | stage the static archive (below) in `bindings/nim/native/<target>`, then `nimble test` in `bindings/nim` | Rust, Nim 2.2.12+, `cargo-zigbuild` |

@@ -1,28 +1,25 @@
 package org.ethereum.leanpq;
 
+import com.sun.jna.Memory;
+import com.sun.jna.NativeLibrary;
+import com.sun.jna.Pointer;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
-import java.lang.foreign.Arena;
-import java.lang.foreign.FunctionDescriptor;
-import java.lang.foreign.Linker;
-import java.lang.foreign.MemoryLayout;
-import java.lang.foreign.MemorySegment;
-import java.lang.foreign.SymbolLookup;
-import java.lang.foreign.ValueLayout;
-import java.lang.invoke.MethodHandle;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.ToIntFunction;
 
-/** All FFM interaction is confined here; public binding classes never expose native addresses. */
+/** Maps the native ABI through JNA without exposing native addresses in the public API. */
 final class Native {
     static final int PUBLIC_KEY_LENGTH = 32;
     static final int MESSAGE_LENGTH = 32;
@@ -30,54 +27,18 @@ final class Native {
     static final int XMSS_SIGNATURE_LENGTH = 2404;
     static final int SPHINCS_SIGNATURE_LENGTH = 7740;
 
+    static final int CLAIM_LENGTH = PUBLIC_KEY_LENGTH + MESSAGE_LENGTH;
+
     private static final int OK = 0;
     private static final int CHECKED_ERROR = 1;
     private static final long U32_MAX = 0xffff_ffffL;
-    private static final ValueLayout.OfLong SIZE = ValueLayout.JAVA_LONG;
-    private static final MemoryLayout BUFFER = MemoryLayout.structLayout(ValueLayout.ADDRESS, SIZE);
-    private static final Linker LINKER = Linker.nativeLinker();
-    private static final Arena LIBRARY_ARENA = Arena.ofShared();
     private static final String NATIVE_PATH_PROPERTY = "lean.pq.native.path";
-    private static final SymbolLookup LIBRARY = loadLibrary();
-
-    private static final FunctionDescriptor HANDLE_TO_BUFFER = FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS);
-    private static final FunctionDescriptor BYTES_TO_HANDLE = FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, SIZE, ValueLayout.ADDRESS);
-    private static final FunctionDescriptor DESTROY = FunctionDescriptor.ofVoid(ValueLayout.ADDRESS);
-    private static final FunctionDescriptor VERIFY = FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, SIZE, ValueLayout.ADDRESS, SIZE, ValueLayout.ADDRESS, SIZE);
-
-    private static final MethodHandle SETUP = downcall("lpq_setup", FunctionDescriptor.of(ValueLayout.JAVA_INT));
-    private static final MethodHandle LAST_ERROR = downcall("lpq_last_error", FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS));
-    private static final MethodHandle BUFFER_FREE = downcall("lpq_buffer_free", FunctionDescriptor.ofVoid(ValueLayout.ADDRESS, SIZE));
-
-    private static final MethodHandle XMSS_GENERATE = downcall("lpq_xmss_secret_key_generate", FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS));
-    private static final MethodHandle XMSS_FROM_BYTES = downcall("lpq_xmss_secret_key_from_bytes", BYTES_TO_HANDLE);
-    private static final MethodHandle XMSS_TO_BYTES = downcall("lpq_xmss_secret_key_to_bytes", HANDLE_TO_BUFFER);
-    private static final MethodHandle XMSS_PUBLIC_KEY = downcall("lpq_xmss_secret_key_public_key", HANDLE_TO_BUFFER);
-    private static final MethodHandle XMSS_PREPARE = downcall("lpq_xmss_secret_key_prepare", FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.JAVA_INT));
-    private static final MethodHandle XMSS_SIGN = downcall("lpq_xmss_secret_key_sign", FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS, SIZE, ValueLayout.JAVA_INT, ValueLayout.ADDRESS));
-    private static final MethodHandle XMSS_DESTROY = downcall("lpq_xmss_secret_key_destroy", DESTROY);
-    private static final MethodHandle XMSS_VERIFY = downcall("lpq_xmss_verify", VERIFY);
-
-    private static final MethodHandle SPHINCS_GENERATE = downcall("lpq_sphincs_secret_key_generate", FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS));
-    private static final MethodHandle SPHINCS_FROM_SEED = downcall("lpq_sphincs_secret_key_from_seed", BYTES_TO_HANDLE);
-    private static final MethodHandle SPHINCS_FROM_BYTES = downcall("lpq_sphincs_secret_key_from_bytes", BYTES_TO_HANDLE);
-    private static final MethodHandle SPHINCS_TO_BYTES = downcall("lpq_sphincs_secret_key_to_bytes", HANDLE_TO_BUFFER);
-    private static final MethodHandle SPHINCS_PUBLIC_KEY = downcall("lpq_sphincs_secret_key_public_key", HANDLE_TO_BUFFER);
-    private static final MethodHandle SPHINCS_SIGN = downcall("lpq_sphincs_secret_key_sign", FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS, SIZE, ValueLayout.ADDRESS));
-    private static final MethodHandle SPHINCS_DESTROY = downcall("lpq_sphincs_secret_key_destroy", DESTROY);
-    private static final MethodHandle SPHINCS_VERIFY = downcall("lpq_sphincs_verify", VERIFY);
-
-    private static final MethodHandle AGGREGATE_CREATE = downcall("lpq_aggregate_create", FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, SIZE, ValueLayout.ADDRESS, SIZE, ValueLayout.ADDRESS, SIZE, ValueLayout.ADDRESS));
-    private static final MethodHandle AGGREGATE_FROM_BYTES = downcall("lpq_aggregate_from_bytes", FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, SIZE, ValueLayout.ADDRESS, SIZE, ValueLayout.ADDRESS, SIZE, ValueLayout.ADDRESS));
-    private static final MethodHandle AGGREGATE_TO_BYTES = downcall("lpq_aggregate_to_bytes", HANDLE_TO_BUFFER);
-    private static final MethodHandle AGGREGATE_XMSS_CLAIMS = downcall("lpq_aggregate_xmss_claims", HANDLE_TO_BUFFER);
-    private static final MethodHandle AGGREGATE_SPHINCS_CLAIMS = downcall("lpq_aggregate_sphincs_claims", HANDLE_TO_BUFFER);
-    private static final MethodHandle AGGREGATE_DESTROY = downcall("lpq_aggregate_destroy", DESTROY);
+    private static final String DEFAULT_ERROR = "native lean-pq operation failed";
 
     private Native() {}
 
     static void setup() {
-        check(status(SETUP));
+        check(Abi.lpq_setup());
     }
 
     /** Returns {@code bytes} after checking it is non-null and exactly {@code length} bytes long. */
@@ -89,117 +50,119 @@ final class Native {
         return bytes;
     }
 
-    static MemorySegment xmssGenerate() {
-        return handle(XMSS_GENERATE);
+    static Pointer xmssGenerate() {
+        return handle(Abi::lpq_xmss_secret_key_generate);
     }
 
-    static MemorySegment xmssFromBytes(byte[] bytes) {
-        try (Arena arena = Arena.ofConfined()) {
-            return handle(XMSS_FROM_BYTES, copy(arena, bytes), (long) bytes.length);
+    static Pointer xmssFromBytes(byte[] bytes) {
+        try (Memory input = copy(bytes)) {
+            return handle(out -> Abi.lpq_xmss_secret_key_from_bytes(input, bytes.length, out));
         }
     }
 
-    static byte[] xmssToBytes(MemorySegment key) {
-        return buffer(XMSS_TO_BYTES, key);
+    static byte[] xmssToBytes(Pointer key) {
+        return buffer(out -> Abi.lpq_xmss_secret_key_to_bytes(key, out));
     }
 
-    static byte[] xmssPublicKey(MemorySegment key) {
-        return buffer(XMSS_PUBLIC_KEY, key);
+    static byte[] xmssPublicKey(Pointer key) {
+        return buffer(out -> Abi.lpq_xmss_secret_key_public_key(key, out));
     }
 
-    static void xmssPrepare(MemorySegment key, long leafIndex) {
-        check(status(XMSS_PREPARE, key, u32(leafIndex, "leafIndex")));
+    static void xmssPrepare(Pointer key, long leafIndex) {
+        check(Abi.lpq_xmss_secret_key_prepare(key, u32(leafIndex, "leafIndex")));
     }
 
-    static byte[] xmssSign(MemorySegment key, byte[] message, long leafIndex) {
+    static byte[] xmssSign(Pointer key, byte[] message, long leafIndex) {
         int leaf = u32(leafIndex, "leafIndex");
-        try (Arena arena = Arena.ofConfined()) {
-            return buffer(XMSS_SIGN, key, copy(arena, message), (long) message.length, leaf);
+        try (Memory input = copy(message)) {
+            return buffer(out -> Abi.lpq_xmss_secret_key_sign(key, input, message.length, leaf, out));
         }
     }
 
     static boolean xmssVerify(byte[] publicKey, byte[] message, byte[] signature) {
-        return verify(XMSS_VERIFY, publicKey, message, signature);
+        return verify(Abi::lpq_xmss_verify, publicKey, message, signature);
     }
 
-    static void destroyXmss(MemorySegment pointer) {
-        invoke(XMSS_DESTROY, pointer);
+    static void destroyXmss(Pointer pointer) {
+        Abi.lpq_xmss_secret_key_destroy(pointer);
     }
 
-    static MemorySegment sphincsGenerate() {
-        return handle(SPHINCS_GENERATE);
+    static Pointer sphincsGenerate() {
+        return handle(Abi::lpq_sphincs_secret_key_generate);
     }
 
-    static MemorySegment sphincsFromSeed(byte[] seed) {
-        try (Arena arena = Arena.ofConfined()) {
-            return handle(SPHINCS_FROM_SEED, copy(arena, seed), (long) seed.length);
+    static Pointer sphincsFromSeed(byte[] seed) {
+        try (Memory input = copy(seed)) {
+            return handle(out -> Abi.lpq_sphincs_secret_key_from_seed(input, seed.length, out));
         }
     }
 
-    static MemorySegment sphincsFromBytes(byte[] bytes) {
-        try (Arena arena = Arena.ofConfined()) {
-            return handle(SPHINCS_FROM_BYTES, copy(arena, bytes), (long) bytes.length);
+    static Pointer sphincsFromBytes(byte[] bytes) {
+        try (Memory input = copy(bytes)) {
+            return handle(out -> Abi.lpq_sphincs_secret_key_from_bytes(input, bytes.length, out));
         }
     }
 
-    static byte[] sphincsToBytes(MemorySegment key) {
-        return buffer(SPHINCS_TO_BYTES, key);
+    static byte[] sphincsToBytes(Pointer key) {
+        return buffer(out -> Abi.lpq_sphincs_secret_key_to_bytes(key, out));
     }
 
-    static byte[] sphincsPublicKey(MemorySegment key) {
-        return buffer(SPHINCS_PUBLIC_KEY, key);
+    static byte[] sphincsPublicKey(Pointer key) {
+        return buffer(out -> Abi.lpq_sphincs_secret_key_public_key(key, out));
     }
 
-    static byte[] sphincsSign(MemorySegment key, byte[] message) {
-        try (Arena arena = Arena.ofConfined()) {
-            return buffer(SPHINCS_SIGN, key, copy(arena, message), (long) message.length);
+    static byte[] sphincsSign(Pointer key, byte[] message) {
+        try (Memory input = copy(message)) {
+            return buffer(out -> Abi.lpq_sphincs_secret_key_sign(key, input, message.length, out));
         }
     }
 
     static boolean sphincsVerify(byte[] publicKey, byte[] message, byte[] signature) {
-        return verify(SPHINCS_VERIFY, publicKey, message, signature);
+        return verify(Abi::lpq_sphincs_verify, publicKey, message, signature);
     }
 
-    static void destroySphincs(MemorySegment pointer) {
-        invoke(SPHINCS_DESTROY, pointer);
+    static void destroySphincs(Pointer pointer) {
+        Abi.lpq_sphincs_secret_key_destroy(pointer);
     }
 
     /** Records are concatenated {@code pk|msg|sig} entries of the scheme's fixed record width. */
-    static MemorySegment aggregate(List<MemorySegment> children, byte[] xmss, long xmssCount, byte[] sphincs, long sphincsCount) {
-        try (Arena arena = Arena.ofConfined()) {
-            return handle(AGGREGATE_CREATE,
-                pointerArray(arena, children), (long) children.size(),
-                copy(arena, xmss), xmssCount,
-                copy(arena, sphincs), sphincsCount);
+    static Pointer aggregate(List<Pointer> children, byte[] xmss, byte[] sphincs) {
+        long xmssCount = xmss.length / (CLAIM_LENGTH + XMSS_SIGNATURE_LENGTH);
+        long sphincsCount = sphincs.length / (CLAIM_LENGTH + SPHINCS_SIGNATURE_LENGTH);
+        try (Memory childPointers = pointerArray(children);
+             Memory xmssRecords = copy(xmss);
+             Memory sphincsRecords = copy(sphincs)) {
+            return handle(out -> Abi.lpq_aggregate_create(childPointers, children.size(),
+                xmssRecords, xmssCount, sphincsRecords, sphincsCount, out));
         }
     }
 
     /** Claims are concatenated 64-byte {@code pk|msg} records. */
-    static MemorySegment aggregateFromBytes(byte[] bytes, byte[] xmssClaims, long xmssCount, byte[] sphincsClaims, long sphincsCount) {
-        try (Arena arena = Arena.ofConfined()) {
-            return handle(AGGREGATE_FROM_BYTES,
-                copy(arena, bytes), (long) bytes.length,
-                copy(arena, xmssClaims), xmssCount,
-                copy(arena, sphincsClaims), sphincsCount);
+    static Pointer aggregateFromBytes(byte[] bytes, byte[] xmssClaims, byte[] sphincsClaims) {
+        try (Memory proof = copy(bytes);
+             Memory xmssRecords = copy(xmssClaims);
+             Memory sphincsRecords = copy(sphincsClaims)) {
+            return handle(out -> Abi.lpq_aggregate_from_bytes(proof, bytes.length,
+                xmssRecords, xmssClaims.length / CLAIM_LENGTH, sphincsRecords, sphincsClaims.length / CLAIM_LENGTH, out));
         }
     }
 
-    static byte[] aggregateToBytes(MemorySegment aggregate) {
-        return buffer(AGGREGATE_TO_BYTES, aggregate);
+    static byte[] aggregateToBytes(Pointer aggregate) {
+        return buffer(out -> Abi.lpq_aggregate_to_bytes(aggregate, out));
     }
 
     /** Returns concatenated 64-byte {@code pk|msg} records. */
-    static byte[] xmssClaims(MemorySegment aggregate) {
-        return buffer(AGGREGATE_XMSS_CLAIMS, aggregate);
+    static byte[] xmssClaims(Pointer aggregate) {
+        return buffer(out -> Abi.lpq_aggregate_xmss_claims(aggregate, out));
     }
 
     /** Returns concatenated 64-byte {@code pk|msg} records. */
-    static byte[] sphincsClaims(MemorySegment aggregate) {
-        return buffer(AGGREGATE_SPHINCS_CLAIMS, aggregate);
+    static byte[] sphincsClaims(Pointer aggregate) {
+        return buffer(out -> Abi.lpq_aggregate_sphincs_claims(aggregate, out));
     }
 
-    static void destroyAggregate(MemorySegment pointer) {
-        invoke(AGGREGATE_DESTROY, pointer);
+    static void destroyAggregate(Pointer pointer) {
+        Abi.lpq_aggregate_destroy(pointer);
     }
 
     /**
@@ -207,24 +170,30 @@ final class Native {
      * for the current platform and loads it: from a private temporary directory on Linux and macOS,
      * from a per-user cache on Windows.
      */
-    private static SymbolLookup loadLibrary() {
+    private static NativeLibrary loadLibrary() {
         String override = System.getProperty(NATIVE_PATH_PROPERTY);
-        if (override != null && !override.isBlank()) {
-            return SymbolLookup.libraryLookup(Path.of(override).toAbsolutePath(), LIBRARY_ARENA);
+        if (override != null && !override.trim().isEmpty()) {
+            return NativeLibrary.getInstance(Paths.get(override).toAbsolutePath().toString());
         }
         String platform = bundledPlatform();
-        String library = switch (platform) {
-            case "macos-universal" -> "liblean_pq_native.dylib";
-            case "windows-x86_64" -> "lean_pq_native.dll";
-            default -> "liblean_pq_native.so";
-        };
+        String library;
+        switch (platform) {
+            case "macos-universal":
+                library = "liblean_pq_native.dylib";
+                break;
+            case "windows-x86_64":
+                library = "lean_pq_native.dll";
+                break;
+            default:
+                library = "liblean_pq_native.so";
+        }
         try (InputStream bundled = Native.class.getResourceAsStream("native/" + platform + "/" + library)) {
             if (bundled == null) {
                 throw new IllegalStateException("this lean-pq jar bundles no native library for " + platform
                     + "; set -D" + NATIVE_PATH_PROPERTY + " to a lean-pq native library built for this platform");
             }
             if (platform.equals("windows-x86_64")) {
-                return lookupBundled(cachedLibrary(bundled.readAllBytes(), library), platform);
+                return lookupBundled(cachedLibrary(readBytes(bundled), library), platform);
             }
             // createTempDirectory makes an owner-only directory on POSIX file systems.
             Path directory = Files.createTempDirectory("lean-pq-");
@@ -242,10 +211,10 @@ final class Native {
         }
     }
 
-    private static SymbolLookup lookupBundled(Path file, String platform) {
+    private static NativeLibrary lookupBundled(Path file, String platform) {
         try {
-            return SymbolLookup.libraryLookup(file, LIBRARY_ARENA);
-        } catch (IllegalArgumentException error) {
+            return NativeLibrary.getInstance(file.toAbsolutePath().toString());
+        } catch (UnsatisfiedLinkError error) {
             throw new IllegalStateException("could not load the bundled lean-pq native library for " + platform
                 + " (Linux builds need glibc 2.17 or newer); set -D" + NATIVE_PATH_PROPERTY
                 + " to a lean-pq native library built for this system", error);
@@ -261,14 +230,14 @@ final class Native {
     private static Path cachedLibrary(byte[] bytes, String library) throws IOException {
         String digest;
         try {
-            digest = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+            digest = hex(MessageDigest.getInstance("SHA-256").digest(bytes));
         } catch (NoSuchAlgorithmException error) {
             throw new IllegalStateException("SHA-256 is unavailable", error);
         }
         String localAppData = System.getenv("LOCALAPPDATA");
-        Path root = localAppData != null && !localAppData.isBlank()
-            ? Path.of(localAppData)
-            : Path.of(System.getProperty("user.home"), "AppData", "Local");
+        Path root = localAppData != null && !localAppData.trim().isEmpty()
+            ? Paths.get(localAppData)
+            : Paths.get(System.getProperty("user.home"), "AppData", "Local");
         Path directory = root.resolve("lean-pq").resolve("native").resolve(digest);
         Path file = directory.resolve(library);
         if (hasContent(file, bytes)) {
@@ -319,17 +288,35 @@ final class Native {
             + " to a lean-pq native library built for this platform");
     }
 
-    private static MethodHandle downcall(String name, FunctionDescriptor descriptor) {
-        MemorySegment symbol = LIBRARY.find(name).orElseThrow(() -> new IllegalStateException("missing native symbol " + name));
-        return LINKER.downcallHandle(symbol, descriptor);
+    private static byte[] readBytes(InputStream input) throws IOException {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        byte[] buffer = new byte[8192];
+        int count;
+        while ((count = input.read(buffer)) != -1) {
+            output.write(buffer, 0, count);
+        }
+        return output.toByteArray();
     }
 
-    private static boolean verify(MethodHandle function, byte[] publicKey, byte[] message, byte[] signature) {
-        try (Arena arena = Arena.ofConfined()) {
-            int status = status(function,
-                copy(arena, publicKey), (long) publicKey.length,
-                copy(arena, message), (long) message.length,
-                copy(arena, signature), (long) signature.length);
+    static String hex(byte[] bytes) {
+        String digits = "0123456789abcdef";
+        char[] result = new char[bytes.length * 2];
+        for (int index = 0; index < bytes.length; index++) {
+            int value = bytes[index] & 0xff;
+            result[index * 2] = digits.charAt(value >>> 4);
+            result[index * 2 + 1] = digits.charAt(value & 0xf);
+        }
+        return new String(result);
+    }
+
+    private interface Verify {
+        int call(Pointer publicKey, long publicKeyLength, Pointer message, long messageLength,
+                 Pointer signature, long signatureLength);
+    }
+
+    private static boolean verify(Verify function, byte[] publicKey, byte[] message, byte[] signature) {
+        try (Memory key = copy(publicKey); Memory msg = copy(message); Memory sig = copy(signature)) {
+            int status = function.call(key, publicKey.length, msg, message.length, sig, signature.length);
             if (status == CHECKED_ERROR) {
                 return false;
             }
@@ -338,80 +325,73 @@ final class Native {
         }
     }
 
-    private static MemorySegment handle(MethodHandle function, Object... arguments) {
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment out = arena.allocate(ValueLayout.ADDRESS);
-            Object[] all = Arrays.copyOf(arguments, arguments.length + 1);
-            all[arguments.length] = out;
-            check(status(function, all));
-            MemorySegment result = out.get(ValueLayout.ADDRESS, 0);
-            if (result.address() == 0) {
+    private static Pointer handle(ToIntFunction<Pointer> function) {
+        try (Memory out = new Memory(com.sun.jna.Native.POINTER_SIZE)) {
+            check(function.applyAsInt(out));
+            Pointer result = out.getPointer(0);
+            if (result == null) {
                 throw new LeanPqException("native operation returned a null handle");
             }
-            return MemorySegment.ofAddress(result.address());
+            return result;
         }
     }
 
-    private static byte[] buffer(MethodHandle function, Object... arguments) {
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment out = arena.allocate(BUFFER);
-            Object[] all = Arrays.copyOf(arguments, arguments.length + 1);
-            all[arguments.length] = out;
-            check(status(function, all));
-            MemorySegment data = out.get(ValueLayout.ADDRESS, 0);
-            long length = out.get(SIZE, ValueLayout.ADDRESS.byteSize());
-            try {
-                if (length < 0 || length > Integer.MAX_VALUE) {
-                    throw new LeanPqException("native buffer length is invalid: " + length);
-                }
-                return length == 0 ? new byte[0] : data.reinterpret(length).toArray(ValueLayout.JAVA_BYTE);
-            } finally {
-                invoke(BUFFER_FREE, data, length);
-            }
+    private static byte[] buffer(ToIntFunction<Pointer> function) {
+        try (Memory out = allocateBuffer()) {
+            check(function.applyAsInt(out));
+            return readBuffer(out);
         }
     }
 
-    private static int status(MethodHandle function, Object... arguments) {
-        return (int) invoke(function, arguments);
+    private static Memory allocateBuffer() {
+        return new Memory(com.sun.jna.Native.POINTER_SIZE + com.sun.jna.Native.SIZE_T_SIZE);
     }
 
-    private static Object invoke(MethodHandle function, Object... arguments) {
+    private static byte[] readBuffer(Pointer out) {
+        Pointer data = out.getPointer(0);
+        long length = out.getLong(com.sun.jna.Native.POINTER_SIZE);
         try {
-            return function.invokeWithArguments(arguments);
-        } catch (RuntimeException error) {
-            throw error;
-        } catch (Throwable error) {
-            throw new IllegalStateException("FFM invocation failed", error);
+            if (length < 0 || length > Integer.MAX_VALUE || (length != 0 && data == null)) {
+                throw new LeanPqException("native buffer is invalid (length: " + length + ")");
+            }
+            return length == 0 ? new byte[0] : data.getByteArray(0, (int) length);
+        } finally {
+            Abi.lpq_buffer_free(data, length);
         }
     }
 
     private static void check(int status) {
         if (status != OK) {
-            throw new LeanPqException(errorMessage());
+            // Rust stores its diagnostic in thread-local storage. Read it on the failing call's thread.
+            try (Memory out = allocateBuffer()) {
+                if (Abi.lpq_last_error(out) == OK) {
+                    String message = new String(readBuffer(out), StandardCharsets.UTF_8);
+                    if (!message.trim().isEmpty()) {
+                        throw new LeanPqException(message);
+                    }
+                }
+            }
+            throw new LeanPqException(DEFAULT_ERROR);
         }
     }
 
-    private static String errorMessage() {
-        String message = new String(buffer(LAST_ERROR), StandardCharsets.UTF_8);
-        return message.isBlank() ? "native lean-pq operation failed" : message;
-    }
-
-    private static MemorySegment copy(Arena arena, byte[] bytes) {
+    private static Memory copy(byte[] bytes) {
         if (bytes.length == 0) {
-            return MemorySegment.NULL;
+            return null;
         }
-        MemorySegment copy = arena.allocate(bytes.length, 1);
-        MemorySegment.copy(bytes, 0, copy, ValueLayout.JAVA_BYTE, 0, bytes.length);
+        Memory copy = new Memory(bytes.length);
+        copy.write(0, bytes, 0, bytes.length);
         return copy;
     }
 
-    private static MemorySegment pointerArray(Arena arena, List<MemorySegment> pointers) {
+    private static Memory pointerArray(List<Pointer> pointers) {
         if (pointers.isEmpty()) {
-            return MemorySegment.NULL;
+            return null;
         }
-        MemorySegment result = arena.allocate(ValueLayout.ADDRESS, pointers.size());
+        int pointerSize = com.sun.jna.Native.POINTER_SIZE;
+        Memory result = new Memory((long) pointerSize * pointers.size());
         for (int index = 0; index < pointers.size(); index++) {
-            result.setAtIndex(ValueLayout.ADDRESS, index, pointers.get(index));
+            result.setPointer((long) index * pointerSize, pointers.get(index));
         }
         return result;
     }
@@ -421,5 +401,48 @@ final class Native {
             throw new IllegalArgumentException(name + " must fit an unsigned 32-bit integer");
         }
         return (int) value;
+    }
+
+    /** Direct-mapped declarations from lean_pq_native.h. All supported targets have 64-bit size_t. */
+    private static final class Abi {
+        static {
+            if (com.sun.jna.Native.SIZE_T_SIZE != Long.BYTES) {
+                throw new UnsupportedOperationException("lean-pq requires a 64-bit native ABI");
+            }
+            com.sun.jna.Native.register(Abi.class, loadLibrary());
+        }
+
+        static native int lpq_setup();
+        static native int lpq_last_error(Pointer out);
+        static native void lpq_buffer_free(Pointer data, long length);
+
+        static native int lpq_xmss_secret_key_generate(Pointer out);
+        static native int lpq_xmss_secret_key_from_bytes(Pointer data, long length, Pointer out);
+        static native int lpq_xmss_secret_key_to_bytes(Pointer key, Pointer out);
+        static native int lpq_xmss_secret_key_public_key(Pointer key, Pointer out);
+        static native int lpq_xmss_secret_key_prepare(Pointer key, int leaf);
+        static native int lpq_xmss_secret_key_sign(Pointer key, Pointer message, long length, int leaf, Pointer out);
+        static native void lpq_xmss_secret_key_destroy(Pointer key);
+        static native int lpq_xmss_verify(Pointer publicKey, long publicKeyLength, Pointer message, long messageLength,
+                                          Pointer signature, long signatureLength);
+
+        static native int lpq_sphincs_secret_key_generate(Pointer out);
+        static native int lpq_sphincs_secret_key_from_seed(Pointer seed, long length, Pointer out);
+        static native int lpq_sphincs_secret_key_from_bytes(Pointer data, long length, Pointer out);
+        static native int lpq_sphincs_secret_key_to_bytes(Pointer key, Pointer out);
+        static native int lpq_sphincs_secret_key_public_key(Pointer key, Pointer out);
+        static native int lpq_sphincs_secret_key_sign(Pointer key, Pointer message, long length, Pointer out);
+        static native void lpq_sphincs_secret_key_destroy(Pointer key);
+        static native int lpq_sphincs_verify(Pointer publicKey, long publicKeyLength, Pointer message, long messageLength,
+                                             Pointer signature, long signatureLength);
+
+        static native int lpq_aggregate_create(Pointer children, long childCount, Pointer xmss, long xmssCount,
+                                               Pointer sphincs, long sphincsCount, Pointer out);
+        static native int lpq_aggregate_from_bytes(Pointer data, long length, Pointer xmssClaims, long xmssCount,
+                                                   Pointer sphincsClaims, long sphincsCount, Pointer out);
+        static native int lpq_aggregate_to_bytes(Pointer aggregate, Pointer out);
+        static native int lpq_aggregate_xmss_claims(Pointer aggregate, Pointer out);
+        static native int lpq_aggregate_sphincs_claims(Pointer aggregate, Pointer out);
+        static native void lpq_aggregate_destroy(Pointer aggregate);
     }
 }
